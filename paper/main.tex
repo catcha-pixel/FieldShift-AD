@@ -1,0 +1,265 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+
+\begin{document}
+
+\title{FieldShift-AD: Physics-Informed k-Space Simulation Improves the Robustness of Alzheimer's Disease Classification on Portable Low-Field MRI}
+
+\author{\IEEEauthorblockN{Cathryn Chang}
+\IEEEauthorblockA{\textit{Glen A. Wilson High School}\\
+Hacienda Heights, CA, USA\\
+ccathryn01@gmail.com}
+\and
+\IEEEauthorblockN{Mohammad Husain}
+\IEEEauthorblockA{\textit{Research Mentor}\\
+California State Polytechnic University, Pomona\\
+Pomona, CA, USA\\
+calcyaivrinstitute@gmail.com}
+}
+
+\maketitle
+
+\begin{abstract}
+Portable low-field MRI scanners could bring brain imaging to places without hospital scanners, but their images have lower resolution and more noise. This study asks whether deep-learning models for Alzheimer's disease (AD) still perform well on such images, and whether training on realistic simulated scans can help. We built FieldShift-AD, a simulator that turns standard MRI slices into low-field-quality images by removing high spatial frequencies in k-space and adding noise as a real scanner would. Using 347 patients from the OASIS-1 dataset, labeled Non-Demented, Very Mild, or Mild-or-greater dementia, we trained ResNet-18 classifiers with each patient kept in only one of the training, validation, and test sets, and we tested them at 16 combinations of resolution and noise. A baseline model trained on clean images reached 56.9\% balanced accuracy on clean scans (chance is 33.3\%) but only 43.1\% on the most degraded scans. A model trained with FieldShift-AD reached 67.7\% on clean scans and 70.3\% on the most degraded scans, and it beat the baseline in all 16 conditions (average 71.8\% vs.\ 50.6\%). Both models relied mostly on the lowest spatial frequencies, which describe the coarse structure of the brain. Training on simulated low-field images may therefore make AI-assisted Alzheimer's screening much more reliable on portable MRI.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Alzheimer's disease, low-field MRI, deep learning, k-space, data augmentation, robustness
+\end{IEEEkeywords}
+
+%=====================================================================
+\section{Introduction}
+About 57 million people worldwide were living with dementia in 2021, and Alzheimer's disease (AD) is its most common cause~\cite{who2026dementia}. As AD progresses, the brain loses tissue. The hippocampus and cortex shrink, and the fluid-filled ventricles grow larger. These changes can be seen on structural magnetic resonance imaging (MRI)~\cite{frisoni2010clinical}, and deep convolutional neural networks (CNNs) trained on MRI scans are widely studied as tools for classifying the stage of the disease~\cite{wen2020cnn}.
+
+Access to MRI is limited. Standard scanners, which operate at 1.5 to 3~T, are expensive, need specially shielded rooms, and are rare in rural and low-income areas. Newer portable scanners operate at only 0.064~T and can be brought to a patient's bedside~\cite{sheth2021portable}. Their weaker magnets, however, produce images with a lower signal-to-noise ratio (SNR) and lower resolution~\cite{arnold2023lowfield}. AD classifiers are almost always trained on high-field research scans, so little is known about how they perform on such images.
+
+Evaluation is a second concern. Many published AD classifiers report accuracies above 90\%, but reproducibility studies found that a large share of them may suffer from data leakage, for example when slices from the same person appear in both the training and test sets~\cite{wen2020cnn,yagis2021leakage}. A model can then score well by recognizing individual brains instead of signs of disease.
+
+This study asks two questions. How does low-field image quality affect deep-learning classification of AD stages? And can training on realistically degraded images keep accuracy from dropping? Our main contributions are:
+\begin{itemize}
+\item FieldShift-AD, a simulator that creates realistic low-field images from existing MRI slices.
+\item A leakage-free test of AD staging at 16 combinations of resolution and noise.
+\item Evidence that training with FieldShift-AD improves accuracy on both clean and degraded scans.
+\item A spectral ablation showing which parts of k-space the models rely on.
+\end{itemize}
+In this work, we simulated portable-MRI image quality on OASIS-1 brain scans, trained a baseline model on clean images and a robust model on simulated low-field images, and measured how each model's accuracy changes as image quality declines.
+
+%=====================================================================
+\section{Related Work}
+Many studies have used CNNs to classify AD from structural MRI. Wen et~al.~\cite{wen2020cnn} reviewed 32 of them and found that about half may have suffered from data leakage. When they repeated the experiments without leakage, the balanced accuracy for separating AD patients from healthy controls, a two-class task, ranged from 76\% to 89\%. Yagis et~al.~\cite{yagis2021leakage} showed how much leakage can inflate results. On subsets of OASIS, splitting the data by subject gave test accuracies of about 54\% to 69\%, while splitting individual slices at random gave up to 94\% to 99\%. This is why we split our data strictly by patient.
+
+Other work has focused on portable low-field MRI. Sheth et~al.~\cite{sheth2021portable} used a 0.064~T scanner at the bedside of critically ill patients, and Arnold et~al.~\cite{arnold2023lowfield} reviewed its clinical promise and its main challenges, especially lower SNR and resolution. Iglesias et~al.~\cite{iglesias2023quantitative} used super-resolution machine learning to recover lost detail and measure brain structures from portable scans. These studies improve images or measure anatomy, but they do not test how disease classifiers perform on low-field images.
+
+A third line of work studies how models cope with damaged images. Hendrycks and Dietterich~\cite{hendrycks2019benchmarking} showed that image classifiers lose accuracy on images with common corruptions such as noise and blur. In MRI, these effects can be simulated in k-space, the frequency data that a scanner records. Shaw et~al.~\cite{shaw2019kspace} simulated motion artifacts this way to make segmentation models more robust, and the TorchIO library~\cite{perezgarcia2021torchio} can add k-space artifacts such as spikes, ghosting, and motion during training. Realistic noise must also follow the Rician distribution of MRI magnitude images~\cite{gudbjartsson1995rician}. Our work combines these ideas for AD staging, using k-space simulation both to test and to train classifiers with patient-level splits.
+
+%=====================================================================
+\section{Dataset and Exploratory Data Analysis}
+\subsection{Dataset}
+We used the Kaggle version~\cite{kaggle_imagesoasis} of the OASIS-1 cross-sectional MRI dataset~\cite{marcus2007oasis}. It contains 86{,}437 2D image slices, each $496\times248$ pixels, taken from the T1-weighted brain scans of 347 patients. The slices are sorted into four classes by Clinical Dementia Rating (CDR)~\cite{morris1993cdr}: Non-Demented (CDR~0), Very Mild (CDR~0.5), Mild (CDR~1), and Moderate (CDR~2). Each file name gives the patient ID, the scan number, and the slice number. The input to our models is the image itself, and the output is the dementia class. Because the images were already processed, the scanner's raw k-space data are not available.
+
+\subsection{Findings from data exploration}
+Exploring the data revealed three properties that shaped our methods (Table~\ref{tab:data}, Fig.~\ref{fig:eda}). First, each patient has many nearly identical images. OASIS-1 includes several T1-weighted scans per session~\cite{marcus2007oasis}, so every patient has 2 to 8 repeated scans (median 4), and every scan has 61 slices. Each patient therefore has between 122 and 488 images, or 249 on average. If the images were split at random, the same brain, and often the same scan, would end up in both the training and test sets~\cite{yagis2021leakage}. To prevent this, we split the data by patient and used only one scan per patient.
+
+Second, the classes are very unbalanced. Non-Demented patients make up 76.7\% of all patients (266 of 347) and 77.8\% of all images. There are 58 Very Mild patients (16.7\%), 21 Mild (6.1\%), and only 2 Moderate (0.6\%). Two patients cannot be divided among the training, validation, and test sets, so we merged Mild and Moderate into one class, Mild+, with 23 patients. We also used class-weighted training and report balanced accuracy to offset the imbalance. Even after merging, the test set has only 14 Very Mild and 6 Mild+ patients, so per-class results should be read with caution (Section~\ref{sec:disc}).
+
+Third, every scan has exactly 61 slices, so taking the 16 middle slices of each scan selects the same slice positions for every patient and keeps training time manageable. No data were missing, and all 86{,}437 file names were read successfully, giving a final dataset of 347 patients and 5{,}552 samples.
+
+\begin{table}[t]
+\caption{Number of patients in each class and data split}
+\label{tab:data}
+\centering
+\begin{tabular}{lcccc}
+\toprule
+Split & Non-Demented & Very Mild & Mild+ & Total \\
+\midrule
+Train      & 170 & 37 & 14 & 221 \\
+Validation & 30 & 7 & 3 & 40 \\
+Test       & 66 & 14 & 6 & 86 \\
+\midrule
+Total      & 266 & 58 & 23 & 347 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/class_distribution.pdf}
+\caption{Number of patients (a) in each original CDR class and (b) in each merged class, by data split.}
+\label{fig:eda}
+\end{figure}
+
+%=====================================================================
+\section{Methodology}
+Fig.~\ref{fig:workflow} gives an overview of the study.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=blue!50!black, fill=blue!6, rounded corners=3pt, align=center, minimum height=1.05cm, text width=2.35cm, font=\footnotesize},
+  hi/.style={box, draw=orange!80!black, fill=orange!10, line width=0.9pt},
+  arr/.style={-{Latex[length=2mm]}, thick, blue!50!black}, node distance=0.36cm]
+\node[box] (a) {\textbf{OASIS-1 slices}\\347 patients, 3 classes};
+\node[box, right=of a] (b) {\textbf{Preprocess}\\16 central slices, 2.5D, 224$\times$224};
+\node[box, right=of b] (c) {\textbf{Patient split}\\221 / 40 / 86};
+\node[hi, right=of c] (d) {\textbf{FieldShift-AD}\\k-space truncation + complex noise};
+\node[box, right=of d] (e) {\textbf{ResNet-18}\\baseline vs.\ robust};
+\node[box, right=of e] (f) {\textbf{Evaluate}\\16-level grid, spectral ablation};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f} \draw[arr] (\x) -- (\y);
+\end{tikzpicture}
+\caption{Overview of the study. FieldShift-AD is used both to train the robust model and to create the degraded test images.}
+\label{fig:workflow}
+\end{figure*}
+
+\subsection{Preprocessing}
+For each patient, we used the first scan in file-name order. Each image was converted to grayscale values between 0 and 1 and resized from $496\times248$ to $224\times224$ pixels with bilinear interpolation, which also squeezes the image horizontally. The class labels were coded as numbers (Non-Demented $=0$, Very Mild $=1$, Mild+ $=2$). From each scan, we took the 16 middle slices and stacked each one with the slices directly above and below it to form a three-channel input. This ``2.5D'' input gives the model some 3D information and produces 16 samples per patient. Inputs were then normalized as $(x-0.5)/0.25$. Within each class, patients were randomly assigned to the test set (25\%), the validation set (15\% of the rest), and the training set using a fixed random seed, so that no patient appears in more than one set (Table~\ref{tab:data}). We did not remove outliers or design features by hand, because the CNN learns its own features from the pixels.
+
+\subsection{FieldShift-AD simulator}
+An MRI scanner does not record a picture directly. It measures the spatial frequencies of the image, known as k-space, and the image is then reconstructed with a Fourier transform. The center of k-space holds coarse structure, such as the overall shape of the brain, and the outer part holds fine detail. A weaker scanner collects less of this fine detail and records a weaker signal relative to the noise.
+
+FieldShift-AD imitates both effects. Let $\mathcal{F}$ be the 2D discrete Fourier transform. For an image $I$, FieldShift-AD keeps only the central fraction $f$ of k-space and then adds noise:
+\begin{equation}
+I_{\mathrm{LF}} = \left|\, \mathcal{F}^{-1}\!\left\{ M_f \odot \mathcal{F}\{I\} \right\} + \sigma\,(n_1 + i\,n_2) \right|.
+\label{eq:fieldshift}
+\end{equation}
+Here $M_f$ is a mask that keeps the central $fN\times fN$ region of k-space, and $n_1$ and $n_2$ are independent noise images drawn from $\mathcal{N}(0,1)$. Removing the outer frequencies lowers the resolution. Adding noise to both the real and imaginary parts and then taking the magnitude produces Rician noise, the kind of noise seen in real MRI images~\cite{gudbjartsson1995rician}. This is equivalent to adding the noise in k-space. We define $\mathrm{SNR}=\mu_{\mathrm{brain}}/\sigma$, where $\mu_{\mathrm{brain}}$ is the average brightness of brain pixels in the test set. The test grid combines $f\in\{1, 0.5, 0.35, 0.25\}$ with $\sigma\in\{0, 0.03, 0.06, 0.10\}$, which corresponds to SNR values of $\infty$, about 10, 5, and 3 (Fig.~\ref{fig:grid}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.5\columnwidth]{figures/fig1_simulator_grid.png}
+\caption{FieldShift-AD applied to a real OASIS test slice. Rows show the fraction of k-space kept, and columns show the noise level.}
+\label{fig:grid}
+\end{figure}
+
+\subsection{Models and training}
+We used a CNN instead of a classical model such as logistic regression or a random forest. CNNs learn image features, such as signs of tissue loss, directly from the pixels, while classical models would need features designed by hand. Our network was ResNet-18~\cite{he2016deep}, pretrained on the ImageNet photo dataset~\cite{deng2009imagenet}, with its last layer replaced by a three-class output.
+
+We trained two models with the same network and settings. The baseline model was trained only on clean images. For the robust model, each training image was passed through FieldShift-AD 80\% of the time, with $f$ drawn uniformly between 0.25 and 1 and $\sigma$ between 0 and 0.10. Both models were trained for 15 epochs with the AdamW optimizer~\cite{loshchilov2019decoupled} (learning rate $3\times10^{-4}$, weight decay $10^{-4}$), a one-cycle learning-rate schedule, batches of 32 images, and a class-weighted cross-entropy loss with label smoothing of 0.05. Training images were also randomly flipped left to right, rotated by up to $10^\circ$ in either direction, and shifted by up to 5\%. We fixed these settings in advance at common values instead of tuning them. The validation set was used only to pick the epoch with the best balanced accuracy, which for the robust model was averaged over clean and degraded validation images. An earlier pilot model, trained on single $128\times128$ slices for 5 epochs without a validation set, serves as a point of comparison.
+
+\subsection{Evaluation}
+To diagnose a patient, we averaged the predicted class probabilities over that patient's 16 samples and chose the class with the highest average. Our main measure is balanced accuracy, the average of the recall for each class. Unlike plain accuracy, it is not inflated by the large Non-Demented class, and random guessing scores 33.3\% with three classes. We also report the sensitivity (recall) for each class and the balanced accuracy at the slice level. Both models were tested on the same degraded copies of the test set for all 16 grid conditions. For the spectral ablation, we divided k-space into 8 rings of equal width, from the center outward (Fig.~\ref{fig:phantom}d). We removed one ring at a time from the clean test images, always keeping the single zero-frequency value at the center, and measured how much each class's slice-level sensitivity dropped. A large drop means the model relies heavily on that ring of frequencies. All experiments were run in Python with PyTorch~\cite{paszke2019pytorch}, torchvision, scikit-learn~\cite{pedregosa2011scikit}, NumPy, pandas, and Matplotlib on a Google Colab T4 GPU.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fieldshift_phantom.png}
+\caption{FieldShift-AD on a Shepp-Logan test image (an illustration, not study data). (a) Original. (b) k-space with the 8 ablation rings and the region kept when $f=0.25$ (box). (c) Simulated low-field image. (d) Ring 1 removed.}
+\label{fig:phantom}
+\end{figure}
+
+%=====================================================================
+\section{Results and Discussion}
+\subsection{Performance on clean scans}
+Table~\ref{tab:main} summarizes the main results. On clean test scans, the baseline reached a patient-level balanced accuracy of 56.9\%, well above chance, and the robust model reached 67.7\%, which is 10.8 percentage points higher. Slice-level results were similar (58.8\% and 64.6\%). Both models were much better than the pilot model, whose slice-level balanced accuracy was 46.5\%. This gain likely comes from the higher resolution, the 2.5D input, the longer training, and the use of a validation set.
+
+\begin{table}[t]
+\caption{Main results on the test set (86 patients). BA is balanced accuracy, VM sens.\ is Very Mild sensitivity, and Worst is $f=0.25$, SNR $\approx3$.}
+\label{tab:main}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llccc}
+\toprule
+Model & Test images & Patient BA & VM sens. & Slice BA \\
+\midrule
+\multirow{2}{*}{Baseline} & Clean & 56.9\% & 85.7\% & 58.8\% \\
+                          & Worst & 43.1\% & 92.9\% & 41.6\% \\
+\midrule
+\multirow{2}{*}{Robust}   & Clean & \textbf{67.7\%} & 71.4\% & 64.6\% \\
+                          & Worst & \textbf{70.3\%} & 71.4\% & 65.4\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Robustness to simulated low-field images}
+Table~\ref{tab:grid} shows patient-level balanced accuracy for every combination of resolution and noise. The baseline dropped to between 40\% and 44\% in its worst conditions, close to chance, and averaged 50.6\% across all 16. The robust model stayed between 67\% and 76\% (average 71.8\%) and beat the baseline in every condition. Under the most severe setting, the gap was 27.2 percentage points. In other words, low-field image quality badly hurts a model trained only on clean images, and training with FieldShift-AD largely prevents this.
+
+\begin{table}[t]
+\caption{Patient-level balanced accuracy (\%) for each k-space fraction $f$ (rows) and noise level $\sigma$ (columns)}
+\label{tab:grid}
+\centering
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{c|cccc|cccc}
+\toprule
+ & \multicolumn{4}{c|}{Baseline} & \multicolumn{4}{c}{Robust} \\
+$f$ \textbackslash\ $\sigma$ & 0 & .03 & .06 & .10 & 0 & .03 & .06 & .10 \\
+\midrule
+1.00 & 57 & 56 & 48 & 41 & 68 & 72 & 76 & 73 \\
+0.50 & 56 & 61 & 53 & 44 & 67 & 72 & 76 & 73 \\
+0.35 & 47 & 63 & 52 & 40 & 69 & 76 & 74 & 72 \\
+0.25 & 40 & 61 & 47 & 43 & 68 & 72 & 71 & 70 \\
+\midrule
+Mean & \multicolumn{4}{c|}{50.6} & \multicolumn{4}{c}{71.8} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Results for each class}
+The per-class results (Table~\ref{tab:class}, Fig.~\ref{fig:sens}) show a problem that balanced accuracy alone hides. Even on clean scans, the baseline correctly identified only 34 of the 66 Non-Demented patients, while the robust model identified 54. Most of the robust model's 10.8-point advantage therefore came from misclassifying fewer healthy patients, at the cost of missing two more Very Mild patients (10 vs.\ 12 of 14). As noise increased, the baseline's Very Mild sensitivity actually rose, from 85.7\% to 92.9\%, while its Mild+ sensitivity fell to 0\% and its Non-Demented sensitivity fell to 28.8\%. This does not mean that the baseline became better at detecting early dementia. Instead, it appears to have labeled most patients as Very Mild, which in practice would cause many false alarms. The robust model kept every class at or above 50\% sensitivity at every noise level, and its Very Mild sensitivity stayed at 71.4\%. Its Non-Demented sensitivity fell slowly, from 81.8\% to 65.2\%, and its Mild+ sensitivity rose from 3 to 5 of the 6 Mild+ patients. This two-patient difference should not be over-interpreted.
+
+\begin{table}[t]
+\caption{Patient-level sensitivity (\%) for each class at full resolution ($f=1$). The test set has 66 Non-Demented, 14 Very Mild, and 6 Mild+ patients.}
+\label{tab:class}
+\centering
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llcccc}
+\toprule
+Model & Class & Clean & SNR 10 & SNR 5 & SNR 3 \\
+\midrule
+\multirow{3}{*}{Baseline} & Non-Demented & 51.5 & 66.7 & 66.7 & 28.8 \\
+ & Very Mild    & 85.7 & 85.7 & 78.6 & 92.9 \\
+ & Mild+        & 33.3 & 16.7 & 0.0  & 0.0 \\
+\midrule
+\multirow{3}{*}{Robust} & Non-Demented & 81.8 & 77.3 & 72.7 & 65.2 \\
+ & Very Mild    & 71.4 & 71.4 & 71.4 & 71.4 \\
+ & Mild+        & 50.0 & 66.7 & 83.3 & 83.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig2_sensitivity_vs_noise_v2.png}
+\caption{Patient-level sensitivity versus noise at full resolution for the baseline (left) and robust (right) models.}
+\label{fig:sens}
+\end{figure}
+
+\subsection{Which frequencies the models rely on}
+Fig.~\ref{fig:atlas} shows the results of the spectral ablation. For the baseline, removing the innermost ring (ring 0) caused the largest sensitivity drops for Very Mild (67.4 points) and Mild+ (43.8 points). Non-Demented sensitivity dropped most when ring 2 was removed (31.2 points), and it even increased when ring 0 was removed. The robust model depended almost entirely on ring 0. For both models, removing rings from the outer half of k-space had little effect. Both models therefore rely mainly on coarse, low-frequency information, such as the overall shape of the brain, tissue loss, and the size of the ventricles. This may explain why the robust model held up so well, since low-frequency information survives both blurring and noise.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{figures/fig4_spectral_atlas_v2.png}
+\caption{Drop in slice-level sensitivity when each k-space ring is removed, for the baseline (left) and robust (right) models. Ring 0 is the center of k-space.}
+\label{fig:atlas}
+\end{figure}
+
+\subsection{Discussion}\label{sec:disc}
+Our balanced accuracy on clean scans, 56.9\% to 67.7\% across three classes, is far below the 90\% or more that is often reported. It is, however, in line with leakage-free results on OASIS, which were about 54\% to 69\% with subject-level splits~\cite{yagis2021leakage}. It is also reasonable next to the 76\% to 89\% that Wen et~al.\ found for the easier two-class task~\cite{wen2020cnn}, since our task has three classes and includes the subtle Very Mild stage. The gains in robustness agree with earlier work in which training on simulated k-space artifacts made MRI models more robust~\cite{shaw2019kspace}.
+
+We did not expect the robust model to also do better on clean scans. A likely reason is that random degradation works as a regularizer. It makes it harder for the model to memorize fine details that do not carry over to new patients. Some results across the grid also did not change smoothly. For example, the baseline scored 63\% at $f=0.35$, $\sigma=0.03$ but only 47\% at $f=0.35$ with no noise. With only 14 Very Mild and 6 Mild+ test patients, a single patient changes that class's sensitivity by 7.1 or 16.7 points and the balanced accuracy by 2.4 or 5.6 points. Differences of a few points are therefore within the expected noise.
+
+%=====================================================================
+\section{Limitations and Future Work}
+This study has several limitations. The most important is that the low-field images were simulated. FieldShift-AD worked on processed 2D images without the scanner's raw k-space or phase data, so it only approximates low-field physics. It also leaves out effects such as changes in tissue contrast, and we did not test any real 0.064~T scans. Second, the test set is small, especially for the Very Mild and Mild+ classes, and Mild and Moderate had to be merged. Third, each model was trained only once, with one random seed, one data split, and no cross-validation, so we cannot report confidence intervals. Fourth, OASIS-1 comes from a single research study, so the results may differ for other populations and scanners. Finally, the spectral ablation shows what the models rely on, not where the disease information is located.
+
+In future work, we plan to repeat the experiments with several random seeds and data splits, retrain a model with each frequency ring removed to test whether that ring is truly needed, and use Grad-CAM~\cite{selvaraju2017gradcam} to see which brain regions the models focus on. Most importantly, we plan to test the approach on real high-field and low-field scans of the same patients.
+
+%=====================================================================
+\section{Conclusion}
+We asked whether deep-learning models for Alzheimer's disease staging still perform well on images with the lower resolution and SNR of portable low-field MRI. Using FieldShift-AD, a k-space simulator based on MRI physics, and strict patient-level testing on OASIS-1, we found that a ResNet-18 trained only on clean scans dropped from 56.9\% to 43.1\% balanced accuracy on the most degraded images, and its predictions appeared to shift toward the Very Mild class. A model trained with simulated low-field images was more accurate on clean scans (67.7\%), kept 70.3\% on the most degraded scans, and beat the baseline in all 16 conditions. Training on realistic simulated scans is a simple step that could help make AI-assisted Alzheimer's screening possible on portable MRI.
+
+\section*{Acknowledgment}
+The author thanks Dr.~Mohammad Husain of California State Polytechnic University, Pomona, for guidance and support throughout this project.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

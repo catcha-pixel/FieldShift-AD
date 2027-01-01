@@ -1,58 +1,56 @@
 # FieldShift-AD
 
-**Physics-Informed k-Space Simulation Improves the Robustness of Alzheimer's Disease Classification on Portable Low-Field MRI**
+Code and paper for my research project on Alzheimer's disease classification with simulated portable low-field MRI.
 
-Cathryn Chang, Glen A. Wilson High School
-Research mentor: Dr. Mohammad Husain, California State Polytechnic University, Pomona
+**Cathryn Chang**, Glen A. Wilson High School
+Mentor: Dr. Mohammad Husain, Cal Poly Pomona
 
-## Overview
+## What this project is about
 
-Portable low-field MRI scanners (0.064 T) can bring brain imaging to places without hospital scanners, but their images have lower resolution and lower signal-to-noise ratio (SNR). This project asks how that loss of image quality affects deep-learning classification of Alzheimer's disease stages, and whether training on physically simulated low-field images can prevent the drop in performance.
+Portable MRI scanners like the 0.064 T Hyperfine Swoop are much cheaper than hospital scanners and could bring brain imaging to more places. The tradeoff is that their images are blurrier and noisier. Most deep learning models for Alzheimer's are trained on high-quality hospital scans, so I wanted to know two things:
 
-**FieldShift-AD** simulates a low-field scan from an existing MRI slice. It converts the slice to k-space, keeps only the central fraction of frequencies (lower resolution), and adds complex Gaussian noise, which produces the Rician noise found in real MRI magnitude images.
+1. How much worse does an Alzheimer's classifier get on low-field quality images?
+2. Does it help to train the model on simulated low-field images?
 
-![FieldShift-AD degradation grid](paper/figures/fig1_simulator_grid.png)
+I didn't have any real low-field Alzheimer's scans to work with, so I wrote a simulator called FieldShift. It takes a normal MRI slice, converts it to k-space (the frequency data a scanner measures), keeps only the center part to lower the resolution, and adds noise. Taking the magnitude at the end gives Rician noise, which is the kind of noise real MRI images have.
+
+![Simulated low-field images at different resolution and noise levels](paper/figures/fig1_simulator_grid.png)
 
 ## Data
 
-The project uses the [OASIS-1 Kaggle release](https://www.kaggle.com/datasets/ninadaithal/imagesoasis) (86,437 slices from 347 patients). The data are not included in this repository; the notebook downloads them with `kagglehub`.
+I used the [OASIS-1 images on Kaggle](https://www.kaggle.com/datasets/ninadaithal/imagesoasis) (86,437 slices from 347 patients). The data isn't in this repo. The notebook downloads it with `kagglehub`.
 
-- Classes: Non-Demented, Very Mild, and Mild+ (Mild and Moderate merged, because only 2 patients are Moderate)
-- Patient-level split, so no patient appears in more than one set: 221 train, 40 validation, 86 test patients
-- One acquisition per patient and the 16 central slices per acquisition, each stacked with its two neighbors (2.5D input)
+- 3 classes: Non-Demented, Very Mild, and Mild+. Only 2 patients were Moderate, so I merged Mild and Moderate.
+- Split by patient, so the same person is never in both training and testing: 221 train, 40 validation, 86 test patients.
+- One scan per patient and the 16 middle slices of each scan. Each slice is stacked with the slices above and below it.
 
-## Main results
+## Results
 
-Patient-level balanced accuracy on the 86-patient test set (chance level 33.3%):
+Balanced accuracy per patient on the 86 test patients (random guessing would be 33.3%):
 
-| Model | Clean scans | Worst simulated scans (25% of k-space, SNR about 3) | Mean over all 16 conditions |
+| Model | Clean scans | Worst simulated scans (25% of k-space, SNR about 3) | Average over all 16 conditions |
 |---|---|---|---|
 | Baseline (trained on clean images) | 56.9% | 43.1% | 50.6% |
-| Robust (trained with FieldShift-AD) | 67.7% | 70.3% | 71.8% |
+| Robust (trained with FieldShift) | 67.7% | 70.3% | 71.8% |
 
-The robust model outperformed the baseline in all 16 combinations of resolution and noise. These results come from a single training run with one random seed.
+The robust model did better than the baseline in all 16 combinations of resolution and noise. These numbers are from one training run, so they would need more runs to confirm.
 
-![Per-class sensitivity versus noise](paper/figures/fig2_sensitivity_vs_noise_v2.png)
+![Sensitivity for each class as noise increases](paper/figures/fig2_sensitivity_vs_noise_v2.png)
 
-## Repository contents
+## Files
 
-| Path | Contents |
-|---|---|
-| `notebooks/FieldShift_AD_v2.ipynb` | Main experiment: data loading, patient-level split, FieldShift-AD simulator, baseline and robust ResNet-18 training, degradation grid, spectral ablation |
-| `notebooks/FieldShift_AD_pilot.ipynb` | Earlier pilot version (128 x 128 single slices, 5 epochs) |
-| `notebooks/colab_cells_for_paper.py` | Extra Colab cells: dataset statistics and class-distribution figure (Cell A), and extra metrics with confusion matrices (Cell B) |
-| `paper/` | IEEE-format paper (LaTeX source, references, figures, and PDF) |
+- `notebooks/FieldShift_AD_v2.ipynb`: the main experiment (data loading, patient split, simulator, training both ResNet-18 models, testing on the degradation grid, and the k-space ring test)
+- `notebooks/FieldShift_AD_pilot.ipynb`: my first, smaller version (128x128 single slices, 5 epochs)
+- `notebooks/colab_cells_for_paper.py`: extra cells for the dataset statistics and confusion matrices in the paper
+- `paper/`: the IEEE paper (PDF, LaTeX source, references and figures)
 
-## How to reproduce
+## Running it
 
 1. Open `notebooks/FieldShift_AD_v2.ipynb` in [Google Colab](https://colab.research.google.com).
-2. Choose **Runtime > Change runtime type > T4 GPU**.
-3. Choose **Runtime > Run all**. The full run takes about 30 to 60 minutes. The notebook downloads the dataset from Kaggle, which may ask for a Kaggle account and API token.
-4. Figures and result tables are saved in Colab's file panel.
-
-To reproduce the dataset statistics in the paper, run notebook cells 1 to 5 and then Cell A from `notebooks/colab_cells_for_paper.py`. This step needs no training.
+2. Go to Runtime > Change runtime type and pick a T4 GPU.
+3. Go to Runtime > Run all. It takes about 30 to 60 minutes, and Kaggle might ask you to log in.
+4. The figures and result tables show up in Colab's Files panel.
 
 ## Paper
 
-- PDF: [`paper/FieldShift_AD_paper.pdf`](paper/FieldShift_AD_paper.pdf)
-- LaTeX source: [`paper/`](paper/)
+[Read the paper (PDF)](paper/FieldShift_AD_paper.pdf)
