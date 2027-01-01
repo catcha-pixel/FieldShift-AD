@@ -5,6 +5,14 @@ Code and paper for my research project on Alzheimer's disease classification wit
 **Cathryn Chang**, Glen A. Wilson High School
 Mentor: Dr. Mohammad Husain, Cal Poly Pomona
 
+[Open the notebook in Colab](https://colab.research.google.com/github/catcha-pixel/FieldShift-AD/blob/main/notebooks/FieldShift_AD_v2.ipynb) · [Paper (PDF)](paper/FieldShift_AD_paper.pdf) · [Poster (PDF)](poster/FieldShift_AD_Poster.pdf)
+
+## Accomplishments
+
+- Presented this research as a poster at SCCUR 2026 (Southern California Conference for Undergraduate Research), San Diego State University, November 21, 2026
+- Wrote a 5-page IEEE-format paper on the project
+- Completed the research through the CalCyAIVR program with my mentor, Dr. Mohammad Husain (Cal Poly Pomona)
+
 ## What this project is about
 
 Portable MRI scanners like the 0.064 T Hyperfine Swoop are much cheaper than hospital scanners and could bring brain imaging to more places. The tradeoff is that their images are blurrier and noisier. Most deep learning models for Alzheimer's are trained on high-quality hospital scans, so I wanted to know two things:
@@ -43,6 +51,7 @@ The robust model did better than the baseline in all 16 combinations of resoluti
 - `notebooks/FieldShift_AD_pilot.ipynb`: my first, smaller version (128x128 single slices, 5 epochs)
 - `notebooks/colab_cells_for_paper.py`: extra cells for the dataset statistics and confusion matrices in the paper
 - `paper/`: the IEEE paper (PDF, LaTeX source, references and figures)
+- `poster/`: the poster I presented at SCCUR (PDF)
 
 ## Running it
 
@@ -51,6 +60,7 @@ The robust model did better than the baseline in all 16 combinations of resoluti
 3. Go to Runtime > Run all. It takes about 30 to 60 minutes, and Kaggle might ask you to log in.
 4. The figures and result tables show up in Colab's Files panel.
 
-## Paper
+## Paper and poster
 
-[Read the paper (PDF)](paper/FieldShift_AD_paper.pdf)
+- [Paper (PDF)](paper/FieldShift_AD_paper.pdf)
+- [Poster (PDF)](poster/FieldShift_AD_Poster.pdf)
